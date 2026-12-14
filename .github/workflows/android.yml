@@ -1,13 +1,12 @@
 
-
 name: Build KAI AI APK
 
 on:
-  push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
@@ -21,54 +20,51 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set Up JDK 17
+      - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Detect Android Project
+      - name: Find Android Project
         shell: bash
         run: |
-          PROJECT_DIR=""
+          SETTINGS_FILE=$(find . \
+            -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path '*/.gradle/*' \
+            -not -path '*/build/*' \
+            | sort | head -n 1)
 
-          if [ -f "settings.gradle" ] || [ -f "settings.gradle.kts" ]; then
-            PROJECT_DIR="."
-          else
-            SETTINGS_FILE=$(find . -type f \
-              \( -name settings.gradle -o -name settings.gradle.kts \) \
-              -not -path "*/.gradle/*" \
-              -not -path "*/build/*" \
-              -print -quit)
-
-            if [ -z "$SETTINGS_FILE" ]; then
-              echo "ERROR: Android settings.gradle not found."
-              exit 1
-            fi
-
-            PROJECT_DIR=$(dirname "$SETTINGS_FILE")
-          fi
-
-          echo "Detected project: $PROJECT_DIR"
-
-          if [ ! -f "$PROJECT_DIR/gradlew" ]; then
-            echo "ERROR: Gradle wrapper not found in $PROJECT_DIR"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle not found."
             exit 1
           fi
 
-          if [ ! -d "$PROJECT_DIR/app" ]; then
-            echo "ERROR: app folder not found in $PROJECT_DIR"
-            exit 1
-          fi
-
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Set Up Gradle
+          echo "Android project: $PROJECT_DIR"
+
+          if [ ! -d "$PROJECT_DIR/app" ]; then
+            echo "ERROR: app directory is missing."
+            echo "Expected: $PROJECT_DIR/app"
+            find "$PROJECT_DIR" -maxdepth 3 -type d
+            exit 1
+          fi
+
+          if [ ! -f "$PROJECT_DIR/gradlew" ]; then
+            echo "ERROR: gradlew wrapper is missing."
+            exit 1
+          fi
+
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
         run: |
-          cd "$PROJECT_DIR"
           chmod +x gradlew
           ./gradlew --no-daemon clean assembleDebug
 
@@ -78,5 +74,6 @@ jobs:
           name: KAI-AI-debug-apk
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
           
+
